@@ -12,7 +12,6 @@ use std::collections::{HashMap, HashSet};
 use std::fs::File;
 use std::io::{self, BufRead};
 use std::path::Path;
-use std::sync::Mutex;
 
 fn get_english_letter_frequencies() -> Vec<char> {
     vec![
@@ -92,7 +91,8 @@ fn flatten_letter_matrix_with_limit(
     letter_matrix: &Vec<Vec<char>>,
     max_consecutive: usize,
 ) -> String {
-    let mut result = String::with_capacity(letter_matrix.len() * letter_matrix[0].len());
+    let width = letter_matrix.first().map_or(0, Vec::len);
+    let mut result = String::with_capacity(letter_matrix.len() * width);
     let mut current_letter = '_';
     let mut count = 0;
 
@@ -179,7 +179,7 @@ fn extract_words_and_letters_from_image(
 }
 
 struct AppState {
-    dictionary: Mutex<HashSet<String>>,
+    dictionary: HashSet<String>,
 }
 
 #[derive(Serialize)]
@@ -243,9 +243,7 @@ async fn process_image(
     };
 
     // Process the image
-    let dictionary = data.dictionary.lock().unwrap();
-
-    match extract_words_and_letters_from_image(&img, &dictionary, 10, 2, seed_value) {
+    match extract_words_and_letters_from_image(&img, &data.dictionary, 10, 2, seed_value) {
         Ok((words, letter_string)) => {
             let response = WordResponse {
                 words,
@@ -260,8 +258,13 @@ async fn process_image(
 #[actix_web::main]
 async fn main() -> std::io::Result<()> {
     // Load dictionary at server startup
-    let dictionary_path =
-        std::env::var("DICTIONARY_PATH").unwrap_or_else(|_| "../assets/dict.txt".to_string());
+    let dictionary_path = std::env::var("DICTIONARY_PATH").unwrap_or_else(|_| {
+        if Path::new("assets/dict.txt").exists() {
+            "assets/dict.txt".to_string()
+        } else {
+            "../assets/dict.txt".to_string()
+        }
+    });
     let max_word_length = 10;
 
     println!("Loading dictionary from {}", dictionary_path);
@@ -279,9 +282,7 @@ async fn main() -> std::io::Result<()> {
         }
     };
 
-    let app_state = web::Data::new(AppState {
-        dictionary: Mutex::new(dictionary),
-    });
+    let app_state = web::Data::new(AppState { dictionary });
 
     let host = std::env::var("HOST").unwrap_or_else(|_| "127.0.0.1".to_string());
     let port = std::env::var("PORT").unwrap_or_else(|_| "8080".to_string());
